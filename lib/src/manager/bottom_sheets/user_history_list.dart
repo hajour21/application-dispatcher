@@ -1,6 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../models/work_history.dart';
+import '../../services/firestore_service.dart';
+
+final FirestoreService _svc = FirestoreService();
+Future<UserWorkHistory> _fetchHistory(String userId) =>
+    _svc.getUserWorkHistory(userId);
+
 class UserHistoryList extends StatefulWidget {
   final String userId;
   final String userName;
@@ -13,6 +20,21 @@ class UserHistoryList extends StatefulWidget {
 
 class _UserHistoryListState extends State<UserHistoryList> {
   DateTime? _selectedDay;
+  late Future<UserWorkHistory> _historyFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _historyFuture = _fetchHistory(widget.userId);
+  }
+
+  @override
+  void didUpdateWidget(covariant UserHistoryList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userId != widget.userId) {
+      _historyFuture = _fetchHistory(widget.userId);
+    }
+  }
 
   // === FONCTIONS HELPER ===
   String ymdKey(DateTime d) =>
@@ -21,7 +43,7 @@ class _UserHistoryListState extends State<UserHistoryList> {
   String formatDay(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-  Widget dayHeader(String label) => Container(
+  Widget dayHeader(String label, {double? totalHours}) => Container(
     margin: const EdgeInsets.only(top: 12, bottom: 8, left: 12, right: 12),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
@@ -41,15 +63,39 @@ class _UserHistoryListState extends State<UserHistoryList> {
           color: Color(0xFF1A237E),
         ),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF1A237E),
-            letterSpacing: 0.3,
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1A237E),
+              letterSpacing: 0.3,
+            ),
           ),
         ),
+
+        // 👇 Badge "Total X.Xh" à droite
+        if (totalHours != null && totalHours > 0)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.green.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: Colors.green.withOpacity(0.4),
+                width: 0.8,
+              ),
+            ),
+            child: Text(
+              'Total : ${totalHours.toStringAsFixed(1)}h',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Colors.green,
+              ),
+            ),
+          ),
       ],
     ),
   );
@@ -163,6 +209,119 @@ class _UserHistoryListState extends State<UserHistoryList> {
   }
 
   void _clearDay() => setState(() => _selectedDay = null);
+
+  Widget _historyTile(Map<String, dynamic> e) {
+    final action = e['action'] ?? 'assigned';
+    final cityName = e['newCityName'] ?? '—';
+    final prev = e['previousCityName'] ?? 'Aucune';
+    final by = e['changedBy'] ?? '—';
+    final when = (e['_ts'] as Timestamp).toDate();
+    final isNew = action == 'assigned' && (prev == 'Aucune' || prev == '' || prev == null);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isNew
+                      ? [
+                    Colors.green.withOpacity(0.15),
+                    Colors.green.withOpacity(0.1),
+                  ]
+                      : [
+                    Colors.blue.withOpacity(0.15),
+                    Colors.blue.withOpacity(0.1),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                isNew ? Icons.person_add : Icons.swap_horiz,
+                color: isNew ? Colors.green : Colors.blue,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isNew ? 'Nouvelle affectation' : 'Changement de ville',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      color: isNew ? Colors.green : Colors.blue,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1A237E).withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isNew ? 'Ville : $cityName' : 'De $prev → $cityName',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF1A237E),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(Icons.person_outline, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Par : $by',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(Icons.access_time, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Le ${_format(when)}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _format(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} ${d.hour}h${d.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -338,33 +497,48 @@ class _UserHistoryListState extends State<UserHistoryList> {
 
               final dayKeys = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
-              return ListView.builder(
-                padding: const EdgeInsets.only(bottom: 12, left: 12, right: 12),
-                itemCount: dayKeys.length,
-                itemBuilder: (_, idx) {
-                  final key = dayKeys[idx];
-                  final parts = key.split('-');
-                  final label = formatDay(DateTime(
-                    int.parse(parts[0]),
-                    int.parse(parts[1]),
-                    int.parse(parts[2]),
-                  ));
-                  final items = byDay[key]!
-                    ..sort((a, b) {
-                      final ta = (a['_ts'] as Timestamp).toDate();
-                      final tb = (b['_ts'] as Timestamp).toDate();
-                      return tb.compareTo(ta);
-                    });
+              return FutureBuilder<UserWorkHistory>(
+                future: _historyFuture,
+                builder: (context, histSnap) {
+                  final daily = histSnap.data?.daily ?? const <String, double>{};
 
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      dayHeader(label),
-                      ...items.map((e) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: _historyTile(e),
-                      )),
-                    ],
+                  return ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 12, left: 12, right: 12),
+                    itemCount: dayKeys.length,
+                    itemBuilder: (_, idx) {
+                      final key = dayKeys[idx];
+                      final parts = key.split('-');
+                      final label = formatDay(DateTime(
+                        int.parse(parts[0]),
+                        int.parse(parts[1]),
+                        int.parse(parts[2]),
+                      ));
+
+                      // 👇 Récup total d'heures pour ce jour (YYYY-MM-DD)
+                      final double dayHours = (daily[key] ?? 0.0);
+
+                      final items = byDay[key]!
+                        ..sort((a, b) {
+                          final ta = (a['_ts'] as Timestamp).toDate();
+                          final tb = (b['_ts'] as Timestamp).toDate();
+                          return tb.compareTo(ta);
+                        });
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // 👇 entête avec "Total : X.Xh"
+                          dayHeader(
+                            label,
+                            totalHours: dayHours > 0 ? dayHours : null,
+                          ),
+                          ...items.map((e) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _historyTile(e),
+                          )),
+                        ],
+                      );
+                    },
                   );
                 },
               );
@@ -374,117 +548,4 @@ class _UserHistoryListState extends State<UserHistoryList> {
       ],
     );
   }
-
-  Widget _historyTile(Map<String, dynamic> e) {
-    final action = e['action'] ?? 'assigned';
-    final cityName = e['newCityName'] ?? '—';
-    final prev = e['previousCityName'] ?? 'Aucune';
-    final by = e['changedBy'] ?? '—';
-    final when = (e['_ts'] as Timestamp).toDate();
-    final isNew = action == 'assigned' && (prev == 'Aucune' || prev == '' || prev == null);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: isNew
-                      ? [
-                    Colors.green.withOpacity(0.15),
-                    Colors.green.withOpacity(0.1),
-                  ]
-                      : [
-                    Colors.blue.withOpacity(0.15),
-                    Colors.blue.withOpacity(0.1),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                isNew ? Icons.person_add : Icons.swap_horiz,
-                color: isNew ? Colors.green : Colors.blue,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isNew ? 'Nouvelle affectation' : 'Changement de ville',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                      color: isNew ? Colors.green : Colors.blue,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A237E).withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      isNew ? 'Ville : $cityName' : 'De $prev → $cityName',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF1A237E),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(Icons.person_outline, size: 14, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Par : $by',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(Icons.access_time, size: 14, color: Colors.grey[600]),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Le ${_format(when)}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _format(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} ${d.hour}h${d.minute.toString().padLeft(2, '0')}';
 }

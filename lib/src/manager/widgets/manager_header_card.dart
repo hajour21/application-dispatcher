@@ -119,7 +119,7 @@ class ManagerHeaderCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Ville : $cityName',
+                          'Projet : $cityName',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

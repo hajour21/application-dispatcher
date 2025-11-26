@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import 'widgets/manager_header_card.dart';
 import 'tabs/all_users_list.dart';
 import 'tabs/global_city_history_list.dart';
+import 'tabs/cities_users_tab.dart'; // ✅
 
 class ManagerPage extends StatefulWidget {
   const ManagerPage({super.key});
@@ -243,7 +244,7 @@ class _ManagerPageState extends State<ManagerPage> {
 
   Widget _buildTabsSection() {
     return DefaultTabController(
-      length: 2,
+      length: 3, // ✅ 3 onglets
       child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
@@ -278,7 +279,8 @@ class _ManagerPageState extends State<ManagerPage> {
                 unselectedLabelColor: const Color(0xFF1A237E),
                 indicatorSize: TabBarIndicatorSize.tab,
                 tabs: const [
-                  Tab(icon: Icon(Icons.people), text: 'Utilisateurs'),
+                  Tab(icon: Icon(Icons.people), text: 'Ouvriers'),
+                  Tab(icon: Icon(Icons.location_city), text: 'Projets & affectations'), // ✅
                   Tab(icon: Icon(Icons.history), text: 'Historique global'),
                 ],
               ),
@@ -288,6 +290,7 @@ class _ManagerPageState extends State<ManagerPage> {
               child: const TabBarView(
                 children: [
                   AllUsersList(),
+                  CitiesUsersTab(),       // ✅ NOUVEL ONGLET
                   GlobalCityHistoryList(),
                 ],
               ),
@@ -297,4 +300,5 @@ class _ManagerPageState extends State<ManagerPage> {
       ),
     );
   }
+
 }

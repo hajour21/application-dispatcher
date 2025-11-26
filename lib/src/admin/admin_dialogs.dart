@@ -9,7 +9,7 @@ void showAddCityDialog(BuildContext context, FirestoreService service, void Func
   showDialog(
     context: context,
     builder: (_) => AlertDialog(
-      title: const Text('Nouvelle Ville'),
+      title: const Text('Nouveau projet'),
       content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'Nom', border: OutlineInputBorder())),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
@@ -35,7 +35,7 @@ void showAddUserDialog(BuildContext context, FirestoreService service, void Func
   showDialog(
     context: context,
     builder: (_) => AlertDialog(
-      title: const Text('Nouvel Utilisateur'),
+      title: const Text('Nouveau ouvrier'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

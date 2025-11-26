@@ -14,7 +14,7 @@ class User {
   final TimeOfDay startWorkTime;
   final TimeOfDay endWorkTime;
   final double dailyWorkHours;
-
+  final String? createdBy;
   const User({
     required this.id,
     required this.name,
@@ -26,6 +26,7 @@ class User {
     this.startWorkTime = const TimeOfDay(hour: 8, minute: 0),
     this.endWorkTime = const TimeOfDay(hour: 17, minute: 0),
     this.dailyWorkHours = 8.0,
+    this.createdBy,
   });
 
   factory User.fromMap(String id, Map<String, dynamic> map) {
@@ -58,6 +59,7 @@ class User {
       startWorkTime: parseTimeOfDay(map['startWorkTime']),
       endWorkTime: parseTimeOfDay(map['endWorkTime']),
       dailyWorkHours: (map['dailyWorkHours'] as num?)?.toDouble() ?? 8.0,
+      createdBy: map['createdBy'] as String?,
     );
   }
 
@@ -71,6 +73,7 @@ class User {
       'startWorkTime': '${startWorkTime.hour}:${startWorkTime.minute.toString().padLeft(2, '0')}',
       'endWorkTime': '${endWorkTime.hour}:${endWorkTime.minute.toString().padLeft(2, '0')}',
       'dailyWorkHours': dailyWorkHours,
+      'createdBy': createdBy,
     };
   }
 
@@ -81,6 +84,7 @@ class User {
     TimeOfDay? startWorkTime,
     TimeOfDay? endWorkTime,
     double? dailyWorkHours,
+    String? createdBy,
   }) {
     return User(
       id: id,
@@ -92,6 +96,7 @@ class User {
       startWorkTime: startWorkTime ?? this.startWorkTime,
       endWorkTime: endWorkTime ?? this.endWorkTime,
       dailyWorkHours: dailyWorkHours ?? this.dailyWorkHours,
+      createdBy: createdBy ?? this.createdBy,
     );
   }
 

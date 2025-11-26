@@ -10,6 +10,7 @@ class GlobalCityHistoryList extends StatefulWidget {
 
 class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
   DateTime? _selectedDay;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   Future<void> _pickDay() async {
     final now = DateTime.now();
@@ -37,6 +38,130 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
 
   void _clearDay() => setState(() => _selectedDay = null);
 
+  Future<void> _deleteSelectedDay() async {
+    if (_selectedDay == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aucun jour sélectionné.')),
+      );
+      return;
+    }
+
+    final day = _selectedDay!;
+    final start = DateTime(day.year, day.month, day.day, 0, 0, 0);
+    final end = start.add(const Duration(days: 1));
+
+    final label = _formatDay(day);
+
+    // Confirmation
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Confirmer la suppression'),
+        content: Text(
+            'Voulez-vous vraiment supprimer tous les événements du $label ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    // Récupérer les docs de cette journée
+    final snap = await _db
+        .collection('user_city_history')
+        .where('timestamp',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+        .where('timestamp',
+        isLessThan: Timestamp.fromDate(end))
+        .get();
+
+    if (snap.docs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Aucun événement trouvé pour le $label.'),
+        ),
+      );
+      return;
+    }
+
+    final batch = _db.batch();
+    for (final doc in snap.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Tous les événements du $label ont été supprimés.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+
+    setState(() {
+      // tu peux garder le filtre ou l'effacer si tu préfères
+      // _selectedDay = null;
+    });
+  }
+
+  Future<void> _deleteSingleEvent({
+    required String docId,
+    required String userName,
+    required DateTime when,
+  }) async {
+    final label = _formatFull(when);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Supprimer cette affectation ?'),
+        content: Text(
+            'Voulez-vous vraiment supprimer laffectation de $userName du $label ?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    await _db.collection('user_city_history').doc(docId).delete();
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Affectation supprimée pour $userName.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+
+    setState(() {
+      // le StreamBuilder se mettra à jour automatiquement
+    });
+  }
+
   String _ymdKey(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   String _formatDay(DateTime d) =>
@@ -46,7 +171,7 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
 
   @override
   Widget build(BuildContext context) {
-    final stream = FirebaseFirestore.instance
+    final stream = _db
         .collection('user_city_history')
         .orderBy('timestamp', descending: true)
         .limit(400)
@@ -54,81 +179,7 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
 
     return Column(
       children: [
-        // Barre calendrier stylisée
-        Container(
-          margin: const EdgeInsets.all(12),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFF1A237E).withOpacity(0.05),
-                const Color(0xFF0D47A1).withOpacity(0.05),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: const Color(0xFF1A237E).withOpacity(0.1),
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1A237E).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.calendar_month,
-                  size: 20,
-                  color: Color(0xFF1A237E),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  _selectedDay == null
-                      ? 'Historique global (tous les jours)'
-                      : 'Historique du ${_formatDay(_selectedDay!)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A237E),
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              ElevatedButton.icon(
-                onPressed: _pickDay,
-                icon: const Icon(Icons.event, size: 18),
-                label: const Text('Calendrier'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF1A237E),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              if (_selectedDay != null) ...[
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'Effacer le filtre',
-                  onPressed: _clearDay,
-                  icon: const Icon(Icons.clear, color: Color(0xFF1A237E)),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.red.shade50,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-
+        _calendarBar(),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: stream,
@@ -161,7 +212,11 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
                   if (!same) continue;
                 }
 
-                events.add({...m, '_ts': ts});
+                events.add({
+                  ...m,
+                  '_ts': ts,
+                  'docId': doc.id, // ajout de l'ID pour update
+                });
               }
 
               if (events.isEmpty) {
@@ -215,12 +270,103 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
     );
   }
 
+  Widget _calendarBar() => Container(
+    margin: const EdgeInsets.all(12),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        colors: [
+          const Color(0xFF1A237E).withOpacity(0.05),
+          const Color(0xFF0D47A1).withOpacity(0.05),
+        ],
+      ),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: const Color(0xFF1A237E).withOpacity(0.1),
+      ),
+    ),
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1A237E).withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(
+            Icons.calendar_month,
+            size: 20,
+            color: Color(0xFF1A237E),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            _selectedDay == null
+                ? 'Historique global (tous les jours)'
+                : 'Historique du ${_formatDay(_selectedDay!)}',
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1A237E),
+              fontSize: 14,
+            ),
+          ),
+        ),
+        ElevatedButton.icon(
+          onPressed: _pickDay,
+          icon: const Icon(Icons.event, size: 18),
+          label: const Text('Calendrier'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF1A237E),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+        if (_selectedDay != null) ...[
+          const SizedBox(width: 8),
+          // 🔹 Supprimer la journée sélectionnée
+          IconButton(
+            tooltip: 'Supprimer la journée',
+            onPressed: _deleteSelectedDay,
+            icon: const Icon(Icons.delete_forever, color: Colors.red),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.red.shade50,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          // 🔹 Effacer le filtre (optionnel, tu peux le garder ou le retirer)
+          IconButton(
+            tooltip: 'Effacer le filtre',
+            onPressed: _clearDay,
+            icon: const Icon(Icons.clear, color: Color(0xFF1A237E)),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.grey.shade200,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
   Widget _tile(Map<String, dynamic> e) {
-    final userName = e['userName'] ?? 'Utilisateur';
-    final newCityName = e['newCityName'] ?? '—';
-    final changedBy = e['changedBy'] ?? '—';
-    final desc = e['actionDescription'] ?? '';
+    final userName = (e['userName'] ?? 'Utilisateur') as String;
+    final newCityName = (e['newCityName'] ?? '—') as String;
+    final changedBy = (e['changedBy'] ?? '—') as String;
+    final desc = (e['actionDescription'] ?? '') as String;
     final when = (e['_ts'] as Timestamp).toDate();
+    final userId = e['userId'] as String;
+    final docId = e['docId'] as String;
 
     return Container(
       decoration: BoxDecoration(
@@ -276,6 +422,59 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
                           ),
                         ),
                       ),
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert, color: Color(0xFF1A237E)),
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'city',
+                            child: Row(
+                              children: [
+                                Icon(Icons.location_city, size: 18),
+                                SizedBox(width: 8),
+                                Text('Modifier le projet'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'date',
+                            child: Row(
+                              children: [
+                                Icon(Icons.calendar_today, size: 18),
+                                SizedBox(width: 8),
+                                Text('Modifier la date'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                Icon(Icons.delete_forever, size: 18, color: Colors.red),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Supprimer cette affectation',
+                                  style: TextStyle(color: Colors.red),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        onSelected: (value) {
+                          if (value == 'city') {
+                            showCityPicker(docId, userName, when);
+                          } else if (value == 'date') {
+                            showDatePickerDialog(docId, userName, when);
+                          } else if (value == 'delete') {
+                            _deleteSingleEvent(
+                              docId: docId,
+                              userName: userName,
+                              when: when,
+                            );
+                          }
+                        },
+                      ),
+
+                      const SizedBox(width: 8),
                       const Icon(
                         Icons.arrow_forward,
                         size: 16,
@@ -299,10 +498,10 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
                       ),
                     ],
                   ),
-                  if (desc.toString().isNotEmpty) ...[
+                  if (desc.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
-                      desc.toString(),
+                      desc,
                       style: TextStyle(
                         fontSize: 13,
                         color: Colors.grey[700],
@@ -316,7 +515,8 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
                       const SizedBox(width: 4),
                       Text(
                         'Par : $changedBy',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        style:
+                        TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
                   ),
@@ -327,7 +527,8 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
                       const SizedBox(width: 4),
                       Text(
                         'Le ${_formatFull(when)}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                        style:
+                        TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
                   ),
@@ -338,6 +539,119 @@ class _GlobalCityHistoryListState extends State<GlobalCityHistoryList> {
         ),
       ),
     );
+  }
+
+  Future<void> showCityPicker(String docId, String userName, DateTime date) async {
+    final citiesSnap = await _db.collection('cities').get();
+    final cities = citiesSnap.docs
+        .map((e) => {'id': e.id, 'name': e.data()['name'] ?? ''})
+        .toList();
+
+    Map<String, String>? selectedCity;
+
+    await showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Choisir un projet'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: cities.length,
+            itemBuilder: (_, idx) {
+              final c = cities[idx];
+              return ListTile(
+                title: Text(c['name'] ?? ''),
+                onTap: () {
+                  selectedCity = {'id': c['id']!, 'name': c['name']!};
+                  Navigator.pop(context);
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    if (selectedCity != null) {
+      await _db.collection('user_city_history').doc(docId).update({
+        'newCityId': selectedCity!['id']!,
+        'newCityName': selectedCity!['name']!,
+        'changedBy': 'Admin',
+        'timestamp': Timestamp.now(),
+        'actionDescription': 'Modification de projet sur historique',
+      });
+      setState(() {}); // Rafraîchir la liste
+    }
+  }
+
+  Future<void> showDatePickerDialog(String docId, String userName, DateTime currentDate) async {
+    DateTime? newDate = await showDatePicker(
+      context: context,
+      initialDate: currentDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF1A237E),
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF1A237E),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (newDate != null) {
+      // Demander aussi l'heure
+      final TimeOfDay? newTime = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(currentDate),
+        builder: (context, child) {
+          return Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: const ColorScheme.light(
+                primary: Color(0xFF1A237E),
+                onPrimary: Colors.white,
+                surface: Colors.white,
+                onSurface: Color(0xFF1A237E),
+              ),
+            ),
+            child: child!,
+          );
+        },
+      );
+
+      if (newTime != null) {
+        // Combiner date et heure
+        final DateTime combinedDateTime = DateTime(
+          newDate.year,
+          newDate.month,
+          newDate.day,
+          newTime.hour,
+          newTime.minute,
+        );
+
+        await _db.collection('user_city_history').doc(docId).update({
+          'timestamp': Timestamp.fromDate(combinedDateTime),
+          'changedBy': 'Admin',
+          'actionDescription': 'Modification date sur historique',
+        });
+
+        setState(() {}); // Rafraîchir la liste
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Date modifiée pour $userName'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
   }
 
   Widget _dayHeader(String label) => Container(

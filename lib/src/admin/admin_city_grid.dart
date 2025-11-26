@@ -33,29 +33,43 @@ class AdminCityGridItem extends StatelessWidget {
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isActive ? Color(0xFF1A237E) : Colors.grey.shade200,
+              color: isActive ? const Color(0xFF1A237E) : Colors.grey.shade200,
               width: isActive ? 3 : 1.5,
             ),
             boxShadow: [
               BoxShadow(
                 color: isActive
-                    ? Color(0xFF1A237E).withOpacity(0.2)
+                    ? const Color(0xFF1A237E).withOpacity(0.2)
                     : Colors.black.withOpacity(0.06),
                 blurRadius: isActive ? 16 : 8,
                 offset: Offset(0, isActive ? 6 : 3),
               ),
             ],
           ),
+          clipBehavior: Clip.hardEdge, // au cas où quelque chose dépasse
           child: LayoutBuilder(
             builder: (context, constraints) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildModernHeader(context, cityUsers, isActive, constraints),
-                  Expanded(
-                    child: _buildContent(context, cityUsers, isActive, constraints),
-                  ),
-                ],
+              return SizedBox.expand(
+                // IMPORTANT : force la carte à respecter les contraintes
+                child: Column(
+                  mainAxisSize: MainAxisSize.max,
+                  children: [
+                    _buildModernHeader(
+                      context,
+                      cityUsers,
+                      isActive,
+                      constraints,
+                    ),
+                    Expanded(
+                      child: _buildContent(
+                        context,
+                        cityUsers,
+                        isActive,
+                        constraints,
+                      ),
+                    ),
+                  ],
+                ),
               );
             },
           ),
@@ -71,7 +85,6 @@ class AdminCityGridItem extends StatelessWidget {
       bool isActive,
       BoxConstraints constraints,
       ) {
-    // Adaptation des tailles selon la largeur et hauteur disponibles
     final isSmall = constraints.maxWidth < 200;
     final isMedium = constraints.maxWidth >= 200 && constraints.maxWidth < 280;
     final isVerySmallHeight = constraints.maxHeight < 180;
@@ -87,8 +100,8 @@ class AdminCityGridItem extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isActive
-              ? [Color(0xFF1A237E), Color(0xFF0D47A1)]
-              : [Color(0xFF1A237E), Color(0xFF283593)],
+              ? const [Color(0xFF1A237E), Color(0xFF0D47A1)]
+              : const [Color(0xFF1A237E), Color(0xFF283593)],
         ),
         borderRadius: const BorderRadius.only(
           topLeft: Radius.circular(15),
@@ -96,17 +109,16 @@ class AdminCityGridItem extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Color(0xFF1A237E).withOpacity(0.3),
+            color: const Color(0xFF1A237E).withOpacity(0.3),
             blurRadius: 8,
-            offset: Offset(0, 2),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
-    child: SingleChildScrollView(
-    child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Row(
             children: [
               // Icône de la ville - adaptative
@@ -117,15 +129,16 @@ class AdminCityGridItem extends StatelessWidget {
                     color: Colors.white.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Icon(
+                  child: const Icon(
                     Icons.location_city_rounded,
                     color: Colors.white,
-                    size: isSmall ? 12 : 14,
+                    size: 14,
                   ),
                 ),
-              if (!isSmall && !isVerySmallHeight) SizedBox(width: isSmall ? 5 : 8),
+              if (!isSmall && !isVerySmallHeight)
+                SizedBox(width: isSmall ? 5 : 8),
 
-              // Nom de la ville avec meilleure gestion du texte
+              // Nom de la ville
               Expanded(
                 child: Text(
                   city.name,
@@ -143,7 +156,7 @@ class AdminCityGridItem extends StatelessWidget {
 
               SizedBox(width: isSmall ? 5 : 6),
 
-              // Bouton supprimer la ville - toujours visible si autorisé
+              // Bouton supprimer la ville
               if (onDeleteCity != null)
                 Container(
                   width: isSmall ? 24 : 28,
@@ -172,7 +185,7 @@ class AdminCityGridItem extends StatelessWidget {
 
               SizedBox(width: isSmall ? 5 : 6),
 
-              // Badge compteur - compact
+              // Badge compteur
               Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: isSmall ? 5 : 7,
@@ -185,23 +198,23 @@ class AdminCityGridItem extends StatelessWidget {
                     BoxShadow(
                       color: Colors.black.withOpacity(0.1),
                       blurRadius: 3,
-                      offset: Offset(0, 1),
+                      offset: const Offset(0, 1),
                     ),
                   ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.people_rounded,
-                      size: isSmall ? 11 : 13,
+                      size: 13,
                       color: Color(0xFF1A237E),
                     ),
                     SizedBox(width: isSmall ? 2 : 3),
                     Text(
                       '${cityUsers.length}',
                       style: TextStyle(
-                        color: Color(0xFF1A237E),
+                        color: const Color(0xFF1A237E),
                         fontWeight: FontWeight.bold,
                         fontSize: isSmall ? 10 : 12,
                       ),
@@ -212,7 +225,7 @@ class AdminCityGridItem extends StatelessWidget {
             ],
           ),
 
-          // Bouton supprimer texte si ville vide - adaptatif
+          // Bouton supprimer texte si ville vide
           if (cityUsers.isEmpty && onDeleteCity != null && !isVerySmallHeight) ...[
             SizedBox(height: isSmall ? 5 : 6),
             Material(
@@ -258,11 +271,10 @@ class AdminCityGridItem extends StatelessWidget {
           ],
         ],
       ),
-    ),
     );
   }
 
-  // Contenu de la carte - avec gestion de la hauteur
+  // Contenu de la carte
   Widget _buildContent(
       BuildContext context,
       List<User> cityUsers,
@@ -278,66 +290,84 @@ class AdminCityGridItem extends StatelessWidget {
     return ListView.separated(
       padding: EdgeInsets.all(isSmall ? 6 : 10),
       itemCount: cityUsers.length,
+      physics: const BouncingScrollPhysics(), // la liste scroll dans la carte
       separatorBuilder: (_, __) => SizedBox(height: isSmall ? 5 : 6),
       itemBuilder: (context, i) => _buildUserCard(cityUsers[i], constraints),
     );
   }
 
-  // État vide avec animation - adaptatif
+  // État vide
+  // État vide
   Widget _buildEmptyState(bool isActive, BoxConstraints constraints) {
     final isSmall = constraints.maxWidth < 200;
     final isVerySmallHeight = constraints.maxHeight < 180;
 
-    return Center(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        padding: EdgeInsets.all(isSmall ? 10 : 14),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              padding: EdgeInsets.all(isSmall ? 10 : 14),
-              decoration: BoxDecoration(
-                color: isActive
-                    ? Color(0xFF1A237E).withOpacity(0.1)
-                    : Colors.grey.shade100,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                isActive ? Icons.cloud_upload_rounded : Icons.person_add_alt_rounded,
-                size: isSmall ? 24 : (isVerySmallHeight ? 28 : 36),
-                color: isActive ? Color(0xFF1A237E) : Colors.grey.shade400,
-              ),
-            ),
-            SizedBox(height: isSmall ? 6 : 10),
-            Text(
-              isActive ? 'Déposez ici !' : 'Glissez un utilisateur',
-              style: TextStyle(
-                color: isActive ? Color(0xFF1A237E) : Colors.grey.shade600,
-                fontWeight: FontWeight.bold,
-                fontSize: isSmall ? 10 : 12,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (!isVerySmallHeight) ...[
-              SizedBox(height: isSmall ? 2 : 3),
-              Text(
-                'Drag & Drop',
-                style: TextStyle(
-                  color: Colors.grey.shade500,
-                  fontSize: isSmall ? 8 : 10,
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          // On force au moins la hauteur de la carte
+          minHeight: constraints.maxHeight,
+        ),
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            padding: EdgeInsets.all(isSmall ? 10 : 14),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  padding: EdgeInsets.all(isSmall ? 10 : 14),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? const Color(0xFF1A237E).withOpacity(0.1)
+                        : Colors.grey.shade100,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isActive
+                        ? Icons.cloud_upload_rounded
+                        : Icons.person_add_alt_rounded,
+                    size: isSmall ? 24 : (isVerySmallHeight ? 28 : 36),
+                    color: isActive
+                        ? const Color(0xFF1A237E)
+                        : Colors.grey.shade400,
+                  ),
                 ),
-              ),
-            ],
-          ],
+                SizedBox(height: isSmall ? 6 : 10),
+                Text(
+                  isActive ? 'Déposez ici !' : 'Glissez un utilisateur',
+                  style: TextStyle(
+                    color: isActive
+                        ? const Color(0xFF1A237E)
+                        : Colors.grey.shade600,
+                    fontWeight: FontWeight.bold,
+                    fontSize: isSmall ? 10 : 12,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                if (!isVerySmallHeight) ...[
+                  SizedBox(height: isSmall ? 2 : 3),
+                  Text(
+                    'Drag & Drop',
+                    style: TextStyle(
+                      color: Colors.grey.shade500,
+                      fontSize: isSmall ? 8 : 10,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  // Carte utilisateur modernisée - adaptative avec nom toujours visible
+
+  // Carte utilisateur
   Widget _buildUserCard(User user, BoxConstraints constraints) {
     final isSmall = constraints.maxWidth < 200;
     final isVerySmall = constraints.maxWidth < 160;
@@ -360,12 +390,12 @@ class AdminCityGridItem extends StatelessWidget {
             ),
             child: Row(
               children: [
-                // Avatar avec gradient - adaptatif
+                // Avatar
                 Container(
                   width: isSmall ? 28 : 32,
                   height: isSmall ? 28 : 32,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
+                    gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
@@ -376,9 +406,9 @@ class AdminCityGridItem extends StatelessWidget {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Color(0xFF1A237E).withOpacity(0.25),
+                        color: const Color(0xFF1A237E).withOpacity(0.25),
                         blurRadius: 4,
-                        offset: Offset(0, 2),
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),
@@ -394,13 +424,12 @@ class AdminCityGridItem extends StatelessWidget {
                 ),
                 SizedBox(width: isSmall ? 6 : 10),
 
-                // Infos utilisateur - NOM TOUJOURS VISIBLE
+                // Infos utilisateur
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // NOM - TOUJOURS AFFICHÉ
                       Text(
                         user.name,
                         maxLines: 1,
@@ -408,12 +437,11 @@ class AdminCityGridItem extends StatelessWidget {
                         style: TextStyle(
                           fontSize: isSmall ? 10 : 12,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF1A237E),
+                          color: const Color(0xFF1A237E),
                         ),
                       ),
-                      // EMAIL - Affiché seulement si pas très petit
                       if (!isVerySmall) ...[
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Row(
                           children: [
                             Icon(
@@ -421,7 +449,7 @@ class AdminCityGridItem extends StatelessWidget {
                               size: 8,
                               color: Colors.grey.shade500,
                             ),
-                            SizedBox(width: 3),
+                            const SizedBox(width: 3),
                             Expanded(
                               child: Text(
                                 user.email,
@@ -442,7 +470,7 @@ class AdminCityGridItem extends StatelessWidget {
 
                 SizedBox(width: isSmall ? 4 : 6),
 
-                // Bouton retirer - compact
+                // Bouton retirer
                 Container(
                   width: isSmall ? 24 : 28,
                   height: isSmall ? 24 : 28,
@@ -479,9 +507,9 @@ class AdminCityGridItem extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            Icon(Icons.warning_rounded, color: Colors.orange),
+            const Icon(Icons.warning_rounded, color: Colors.orange),
             const SizedBox(width: 12),
-            Expanded(
+            const Expanded(
               child: Text(
                 'Supprimer la ville',
                 style: TextStyle(fontSize: 16),
@@ -491,20 +519,22 @@ class AdminCityGridItem extends StatelessWidget {
         ),
         content: Text(
           'Êtes-vous sûr de vouloir supprimer la ville "${city.name}" ?',
-          style: TextStyle(fontSize: 14),
+          style: const TextStyle(fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Annuler', style: TextStyle(color: Colors.grey)),
+            child: const Text('Annuler', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
-            child: Text('Supprimer'),
+            child: const Text('Supprimer'),
           ),
         ],
       ),

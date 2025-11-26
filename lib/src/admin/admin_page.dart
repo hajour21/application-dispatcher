@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart' as fa;
 // depuis Admin vers Manager
 import '../manager/tabs/all_users_list.dart';
 import '../manager/shared/ui_helpers.dart'; // si openSheet est ici
+import '../manager/tabs/global_city_history_list.dart';
 
 import '../../models/city.dart';
 import '../../models/user.dart';
@@ -13,14 +14,14 @@ import '../../models/user.dart';
 import '../services/firestore_service.dart';
 import '../services/notification_service.dart';
 
-import 'admin_header.dart';
 import 'admin_users_section.dart';
 import 'admin_city_grid.dart';
 import 'admin_dialogs.dart';
 import 'admin_history_panel.dart';
 import 'admin_helpers.dart';
-// ✅ IMPORT AJOUTÉ
-import '../manager/tabs/global_city_history_list.dart';
+import 'csv_export_page.dart';
+// ✅ IMPORT CityUsersSheet
+import '../manager/bottom_sheets/cituuserbottomsheet.dart';
 
 class AdminPage extends StatefulWidget {
   const AdminPage({super.key});
@@ -37,47 +38,147 @@ class _AdminPageState extends State<AdminPage> {
   List<User> _users = [];
   List<City> _cities = [];
 
+  // === NOUVELLE MÉTHODE : Popup de sélection des heures ===
+  /// Popup pour saisir les heures à ajouter pour un user
+  /// -> fonctionne aussi pour la toute première affectation
+  Future<double?> _showHoursPopup({
+    required String userId,
+    required String userName,
+  }) {
+    final controller = TextEditingController();
+    double? enteredHours;
+
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: Text(
+                'Heures pour $userName',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              content: StreamBuilder<Map<String, dynamic>>(
+                stream: _service.watchUserWorkHoursSummary(userId),
+                builder: (context, snapshot) {
+                  final data = snapshot.data;
+
+                  // total actuel (toutes les affectations déjà enregistrées)
+                  final rawTotal = data != null ? data['totalHours'] : 0;
+                  final double currentTotal =
+                  (rawTotal is num) ? rawTotal.toDouble() : 0.0;
+
+                  final double? newTotal = enteredHours != null
+                      ? currentTotal + enteredHours!
+                      : null;
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Total actuel : ${currentTotal.toStringAsFixed(1)} h',
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: controller,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Heures pour ce déplacement',
+                          hintText: 'ex : 4.0 ou 7.5',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (value) {
+                          setState(() {
+                            enteredHours = double.tryParse(
+                              value.replaceAll(',', '.'),
+                            );
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      if (newTotal != null)
+                        Text(
+                          'Total après ajout : ${newTotal.toStringAsFixed(1)} h',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(null),
+                  child: const Text('Annuler'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final val = double.tryParse(
+                      controller.text.replaceAll(',', '.'),
+                    );
+                    Navigator.of(ctx).pop(val);
+                  },
+                  child: const Text('Valider'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+
   // === Core: assign + notify ===
-  Future<void> _assignUserToCityAndNotify(String userId, String? newCityId) async {
+  // === Core: assign + notify ===
+  Future<void> _assignUserToCityAndNotify(String userId, String? cityId) async {
+    // 1) retrouver le user pour avoir son nom
+    final user = _users.firstWhere((u) => u.id == userId);
+
+    // 2) ouvrir le popup POUR TOUTES LES AFFECTATIONS (même la première)
+    final double? hours = await _showHoursPopup(
+      userId: userId,
+      userName: user.name,
+    );
+
+    // si l’admin annule → on fait rien
+    if (hours == null) return;
+
+    // 3) uid de l’admin qui fait l’action
+    final currentAdminId =
+        fa.FirebaseAuth.instance.currentUser?.uid ?? 'unknown';
+
+    // 4) on envoie TOUT LE TEMPS les heures au service
+    await _service.updateUserCityWithHistory(
+      userId: userId,
+      newCityId: cityId,
+      changedBy: currentAdminId,
+      hours: hours, // 👈 même 1ʳᵉ affectation
+    );
+
+    // (optionnel) snackbar / notification
+  }
+
+
+
+  // === Méthode pour supprimer un utilisateur ===
+  Future<void> _deleteUser(String userId) async {
     try {
-      final user = _users.firstWhere((u) => u.id == userId);
-      final previousCityId = user.cityId ?? '';
-
-      final prevName = previousCityId.isEmpty ? 'Aucune' : getCityNameHelper(previousCityId, _cities);
-      final newName = (newCityId == null || newCityId.isEmpty)
-          ? 'Aucune'
-          : getCityNameHelper(newCityId, _cities);
-
-      await _service.updateUserCityWithHistory(
-        userId: userId,
-        newCityId: newCityId,
-        changedBy: fa.FirebaseAuth.instance.currentUser?.displayName ?? 'Administrateur',
-      );
-
-      final isNewAssignment = previousCityId.isEmpty && (newCityId?.isNotEmpty ?? false);
-      final isChange = previousCityId.isNotEmpty && (newCityId?.isNotEmpty ?? false);
-      final isRemoval = previousCityId.isNotEmpty && (newCityId == null || newCityId.isEmpty);
-
-      if (isNewAssignment || isChange) {
-        await _notif.sendAssignmentNotification(
-          userId: userId,
-          userName: user.name,
-          cityName: newName,
-          previousCity: prevName,
-          isNewAssignment: isNewAssignment,
-        );
-      } else if (isRemoval) {
-        await _notif.sendGeneralNotification(
-          title: '🚫 Retrait de la ville',
-          body: 'Vous avez été retiré de la ville $prevName',
-          type: 'city_assignment',
-          targetUserId: userId,
-        );
+      await _service.deleteUser(userId);
+      if (context.mounted) {
+        showSnackHelper(context, '✅ Utilisateur supprimé');
       }
-
-      showSnackHelper(context, '✅ ${user.name} mis à jour');
     } catch (e) {
-      showSnackHelper(context, 'Erreur: $e', isError: true);
+      if (context.mounted) {
+        showSnackHelper(context, 'Erreur lors de la suppression: $e', isError: true);
+      }
     }
   }
 
@@ -152,7 +253,8 @@ class _AdminPageState extends State<AdminPage> {
                                 : SliverPadding(
                               padding: const EdgeInsets.all(16),
                               sliver: SliverGrid(
-                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: 3,
                                   mainAxisSpacing: 12,
                                   crossAxisSpacing: 12,
@@ -179,15 +281,6 @@ class _AdminPageState extends State<AdminPage> {
             ],
           ),
         ),
-      ),
-
-      // === ton bouton flottant ajouté ici ===
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openSheet(context, const AllUsersList()),
-        icon: const Icon(Icons.group),
-        label: const Text('Utilisateurs'),
-        backgroundColor: const Color(0xFF1A237E),
-        foregroundColor: Colors.white,
       ),
     );
   }
@@ -254,19 +347,33 @@ class _AdminPageState extends State<AdminPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'Panel Administrateur',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        const Text(
+                          'Nabil sallem ',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+
+                        // Date à droite du panel
+                        Text(
+                          "📅 ${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}",
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 3),
                     Text(
-                      'Gestion des villes & utilisateurs',
+                      'Gestion des projets & ouvriers',
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.white.withOpacity(0.8),
@@ -287,63 +394,115 @@ class _AdminPageState extends State<AdminPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Notifications
-                if (uid != null)
-                  _buildActionButton(
-                    context: context,
-                    icon: Icons.notifications_none_rounded,
-                    label: 'Notifications',
-                    onTap: () => _showNotificationsPanel(context, uid),
-                    badge: StreamBuilder<int>(
-                      stream: _notif.getUnreadNotificationsCount(uid),
-                      builder: (context, snap) {
-                        final unread = snap.data ?? 0;
-                        if (unread > 0) {
-                          return _buildCounterBadge('$unread');
-                        }
-                        return const SizedBox.shrink();
-                      },
-                    ),
-                  ),
-                if (uid != null) const SizedBox(width: 6),
+                const SizedBox(width: 6),
 
-                // Historique
+                // 📁 Export CSV
+                _buildActionButton(
+                  context: context,
+                  icon: Icons.download_rounded,
+                  label: 'Export CSV',
+                  onTap: () {
+                    // Préparer les données pour l'export
+                    final citiesList = _cities.map((city) => city.name).toList();
+
+                    // Utilisation des propriétés existantes de User
+                    final usersList = _users
+                        .map((user) => {
+                      "id": user.id,
+                      "name": user.name,
+                      "email": user.email,
+                    })
+                        .toList();
+                    print("🔄 Chargement de l'historique pour l'export...");
+
+                    // Récupérer l'historique depuis Firestore
+                    _service.getAllCityHistory().then((history) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ExportPage(
+                            cities: citiesList,
+                            users: usersList,
+                            history: history,
+                          ),
+                        ),
+                      );
+                    }).catchError((error) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text("Erreur chargement historique: $error")),
+                      );
+                    });
+                  },
+                ),
 
                 const SizedBox(width: 6),
 
-                // ✅ BOUTON AJOUTÉ : Historique Global
+                // ✅ BOUTON : Historique Global
                 _buildActionButton(
                   context: context,
                   icon: Icons.history_toggle_off_rounded,
                   label: 'Hist. Global',
                   onTap: () => _showGlobalHistoryPanel(context),
                 ),
+
                 const SizedBox(width: 6),
 
-                // Ajouter ville
+                // Ajouter projet
                 _buildActionButton(
                   context: context,
                   icon: Icons.add_location_alt_outlined,
-                  label: 'Ville',
+                  label: 'projet',
                   onTap: () => showAddCityDialog(
                     context,
                     _service,
-                        (String m, {bool isError = false}) => showSnackHelper(context, m, isError: isError),
+                        (String m, {bool isError = false}) =>
+                        showSnackHelper(context, m, isError: isError),
                   ),
                 ),
+
                 const SizedBox(width: 6),
 
-                // Ajouter utilisateur
+                // Ajouter ouvrier
                 _buildActionButton(
                   context: context,
                   icon: Icons.person_add_rounded,
-                  label: 'Utilisateur',
+                  label: 'ouvrier +',
                   onTap: () => showAddUserDialog(
                     context,
                     _service,
-                        (String m, {bool isError = false}) => showSnackHelper(context, m, isError: isError),
+                        (String m, {bool isError = false}) =>
+                        showSnackHelper(context, m, isError: isError),
                   ),
                 ),
+
+                //const SizedBox(width: 6),
+
+                // 🔁 Ancien FAB 1 : projets & ouvriers
+                //_buildActionButton(
+                  //context: context,
+                  //icon: Icons.location_city_rounded,
+                  //label: 'projets & ouvriers',
+                  //onTap: () => showModalBottomSheet(
+                    //context: context,
+                    //isScrollControlled: true,
+                    //backgroundColor: Colors.white,
+                    //builder: (_) => const FractionallySizedBox(
+                      //heightFactor: 0.9,
+                      //child: CityUsersSheet(),
+                    //),
+                  //),
+                //),
+
+               // const SizedBox(width: 6),
+
+                // 🔁 Ancien FAB 2 : liste ouvriers
+                //_buildActionButton(
+                  //context: context,
+                  //icon: Icons.group,
+                  //label: 'liste ouvriers',
+                  //onTap: () => openSheet(context, const AllUsersList()),
+                //),
+
                 const SizedBox(width: 6),
 
                 // Déconnexion
@@ -419,34 +578,63 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   // Statistics Section
+  // Statistics Section
   Widget _buildStatisticsSection(List<User> users, List<City> cities) {
-    final assignedUsers = users.where((u) => u.cityId?.isNotEmpty ?? false).length;
-    final unassignedUsers = users.length - assignedUsers;
+    // uid de l'admin actuellement connecté
+    final currentAdminId = fa.FirebaseAuth.instance.currentUser?.uid;
+
+    // 🔹 Si pas d'admin connecté → aucun ouvrier compté
+    final workerUsers = currentAdminId == null
+        ? <User>[]
+        : users.where((u) => u.createdBy == currentAdminId).toList();
+
+    final assignedUsers =
+        workerUsers.where((u) => u.cityId?.isNotEmpty ?? false).length;
+    final unassignedUsers = workerUsers.length - assignedUsers;
 
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
+          // 🟦 Carte ouvriers cliquable → liste ouvriers
           Expanded(
             child: _buildStatCard(
               icon: Icons.people_rounded,
-              title: 'Utilisateurs',
-              value: '${users.length}',
+              title: 'ouvriers',
+              value: '${workerUsers.length}',   // ✅ seulement ceux créés par l'admin
               subtitle: '$assignedUsers affectés',
               color: Colors.blue,
+              onTap: () {
+                openSheet(context, const AllUsersList());
+              },
             ),
           ),
           const SizedBox(width: 12),
+
+          // 🟩 Carte projets cliquable → projets & ouvriers
           Expanded(
             child: _buildStatCard(
               icon: Icons.location_city_rounded,
-              title: 'Villes',
+              title: 'projets',
               value: '${cities.length}',
               subtitle: 'Actives',
               color: Colors.green,
+              onTap: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.white,
+                  builder: (_) => const FractionallySizedBox(
+                    heightFactor: 0.9,
+                    child: CityUsersSheet(),
+                  ),
+                );
+              },
             ),
           ),
           const SizedBox(width: 12),
+
+          // Carte Non affectés (non cliquable)
           Expanded(
             child: _buildStatCard(
               icon: Icons.person_off_rounded,
@@ -461,14 +649,16 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
+
   Widget _buildStatCard({
     required IconData icon,
     required String title,
     required String value,
     required String subtitle,
     required Color color,
+    VoidCallback? onTap, // 👈 optionnel
   }) {
-    return Container(
+    final content = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -533,10 +723,33 @@ class _AdminPageState extends State<AdminPage> {
         ],
       ),
     );
+
+    if (onTap == null) {
+      // pas cliquable
+      return content;
+    }
+
+    // cliquable avec effet ripple
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: content,
+      ),
+    );
   }
 
-  // Users Section
+  // Users Section - MODIFIÉ avec onDeleteUser
   Widget _buildUsersSection() {
+    // uid de l'admin connecté
+    final currentAdminId = fa.FirebaseAuth.instance.currentUser?.uid;
+
+    // On ne garde que les users créés par cet admin
+    final workerUsers = currentAdminId == null
+        ? _users
+        : _users.where((u) => u.createdBy == currentAdminId).toList();
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Container(
@@ -552,14 +765,16 @@ class _AdminPageState extends State<AdminPage> {
           ],
         ),
         child: AdminUsersSection(
-          users: _users,
+          users: workerUsers, // 👈 plus _users directement
           cities: _cities,
           onAssign: _assignUserToCityAndNotify,
           onShowHistory: () => showAdminHistoryPanel(context, _service),
+          onDeleteUser: _deleteUser,
         ),
       ),
     );
   }
+
 
   // Modern City Card
   Widget _buildModernCityCard(int index) {
@@ -574,7 +789,7 @@ class _AdminPageState extends State<AdminPage> {
         }
         await _service.deleteCity(c.id);
         // ignore: use_build_context_synchronously
-        showSnackHelper(context, 'Ville "${c.name}" supprimée');
+        showSnackHelper(context, 'projet "${c.name}" supprimée');
       },
     );
   }
@@ -613,7 +828,7 @@ class _AdminPageState extends State<AdminPage> {
             ),
             const SizedBox(height: 20),
             const Text(
-              'Aucune ville',
+              'Aucune projet',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -622,7 +837,7 @@ class _AdminPageState extends State<AdminPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Ajoutez votre première ville en cliquant sur le bouton "Ville" ci-dessus',
+              'Ajoutez votre première projet en cliquant sur le bouton "projet" ci-dessus',
               style: TextStyle(
                 fontSize: 13,
                 color: Colors.grey.shade600,
@@ -670,7 +885,6 @@ class _AdminPageState extends State<AdminPage> {
     if (ok != true) return;
 
     try {
-      // ✅ SIMPLIFICATION : Juste signOut(), HomeGate gère le reste
       await fa.FirebaseAuth.instance.signOut();
       // HomeGate écoute authStateChanges et redirigera automatiquement
     } catch (e) {
@@ -679,7 +893,7 @@ class _AdminPageState extends State<AdminPage> {
     }
   }
 
-  // === ✅ MÉTHODE AJOUTÉE : Panneau Historique Global ===
+  // === ✅ MÉTHODE : Panneau Historique Global ===
   void _showGlobalHistoryPanel(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -729,7 +943,7 @@ class _AdminPageState extends State<AdminPage> {
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
-                        'Historique Global des Villes',
+                        'Historique Global des projets',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -746,253 +960,8 @@ class _AdminPageState extends State<AdminPage> {
               ),
               const Divider(height: 1),
               // Contenu
-              Expanded(
+              const Expanded(
                 child: GlobalCityHistoryList(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // === Panneau notifications (liste + actions) - VERSION OPTIMISÉE
-  void _showNotificationsPanel(BuildContext context, String userId) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.8,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        builder: (_, controller) => Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(30),
-              topRight: Radius.circular(30),
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Handle bar
-              Container(
-                margin: const EdgeInsets.only(top: 12),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-
-              // Header
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1A237E).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.notifications_rounded,
-                        color: Color(0xFF1A237E),
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Notifications',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1A237E),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () async {
-                        try {
-                          await _notif.markAllAsRead(userId);
-                        } catch (_) {}
-                      },
-                      icon: const Icon(Icons.done_all, size: 16),
-                      label: const Text('Tout lire', style: TextStyle(fontSize: 12)),
-                      style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFF1A237E),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 22),
-                      onPressed: () => Navigator.pop(context),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-              ),
-
-              const Divider(height: 1),
-
-              Expanded(
-                child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _notif.getUserNotifications(userId),
-                  builder: (context, snap) {
-                    if (snap.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final items = snap.data ?? [];
-                    if (items.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.notifications_off_outlined,
-                              size: 56,
-                              color: Colors.grey.shade300,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Aucune notification',
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: Colors.grey.shade600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-
-                    return ListView.separated(
-                      controller: controller,
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) {
-                        final it = items[i];
-                        final id = (it['id'] as String?) ?? '';
-                        final title = (it['title'] as String?) ?? 'Notification';
-                        final body = (it['body'] as String?) ?? '';
-                        final isRead = (it['read'] as bool?) ?? false;
-
-                        final formatted = (it['formattedTime'] as String?) ??
-                            (() {
-                              final ts = it['bestTimestamp'] as Timestamp?;
-                              if (ts == null) return 'Date inconnue';
-                              final d = ts.toDate();
-                              final m = d.minute.toString().padLeft(2, '0');
-                              final h = d.hour.toString().padLeft(2, '0');
-                              return '${d.day}/${d.month}/${d.year} à $h:$m';
-                            })();
-
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: isRead ? Colors.white : const Color(0xFF1A237E).withOpacity(0.05),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isRead ? Colors.grey.shade200 : const Color(0xFF1A237E).withOpacity(0.2),
-                            ),
-                          ),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            leading: Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: isRead
-                                    ? Colors.grey.shade100
-                                    : const Color(0xFF1A237E).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                isRead ? Icons.notifications_none : Icons.notifications_active,
-                                color: isRead ? Colors.grey : const Color(0xFF1A237E),
-                                size: 20,
-                              ),
-                            ),
-                            title: Text(
-                              title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (body.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    body,
-                                    style: const TextStyle(fontSize: 12),
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                                const SizedBox(height: 4),
-                                Text(
-                                  formatted,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (!isRead)
-                                  IconButton(
-                                    tooltip: 'Marquer comme lu',
-                                    icon: const Icon(Icons.done_all, size: 18, color: Color(0xFF1A237E)),
-                                    onPressed: () async {
-                                      try {
-                                        await _notif.markAsRead(id);
-                                      } catch (_) {}
-                                    },
-                                    constraints: const BoxConstraints(),
-                                    padding: const EdgeInsets.all(8),
-                                  ),
-                                IconButton(
-                                  tooltip: 'Supprimer',
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                  onPressed: () async {
-                                    try {
-                                      await _notif.deleteNotification(id);
-                                    } catch (_) {}
-                                  },
-                                  constraints: const BoxConstraints(),
-                                  padding: const EdgeInsets.all(8),
-                                ),
-                              ],
-                            ),
-                            onTap: () async {
-                              if (!isRead && id.isNotEmpty) {
-                                try {
-                                  await _notif.markAsRead(id);
-                                } catch (_) {}
-                              }
-                            },
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
               ),
             ],
           ),
